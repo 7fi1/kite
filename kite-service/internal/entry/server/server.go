@@ -24,7 +24,7 @@ import (
 	"github.com/openai/openai-go/option"
 )
 
-func StartServer(c context.Context) error {
+func StartServer(c context.Context, clusterCount int, clusterIndex int) error {
 	cfg, err := config.LoadConfig(".")
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
@@ -34,7 +34,7 @@ func StartServer(c context.Context) error {
 
 	patchDiscordProxyURL(cfg)
 
-	pg, err := postgres.New(postgres.BuildConnectionDSN(cfg.Database.Postgres), cfg.ClusterCount)
+	pg, err := postgres.New(postgres.BuildConnectionDSN(cfg.Database.Postgres), clusterCount)
 	if err != nil {
 		slog.With("error", err).Error("Failed to create postgres client")
 		return fmt.Errorf("failed to create postgres client: %w", err)
@@ -77,8 +77,8 @@ func StartServer(c context.Context) error {
 				MaxStackDepth: cfg.Engine.MaxStackDepth,
 				MaxOperations: cfg.Engine.MaxOperations,
 				MaxCredits:    cfg.Engine.MaxCredits,
-				ClusterCount:  cfg.ClusterCount,
-				ClusterIndex:  cfg.ClusterIndex,
+				ClusterCount:  clusterCount,
+				ClusterIndex:  clusterIndex,
 			},
 			AppStore:             pg,
 			LogStore:             pg,
@@ -112,14 +112,14 @@ func StartServer(c context.Context) error {
 	})
 
 	gateway := gateway.NewGatewayManager(pg, pg, planManager, handler, tokenCrypt, gateway.GatewayManagerConfig{
-		ClusterCount: cfg.ClusterCount,
-		ClusterIndex: cfg.ClusterIndex,
+		ClusterCount: clusterCount,
+		ClusterIndex: clusterIndex,
 	})
 	gateway.Run(ctx)
 
 	usage := usage.NewUsageManager(pg, pg, pg, planManager)
 
-	if cfg.IsPrimaryCluster() {
+	if clusterIndex == 0 {
 		planManager.Run(ctx)
 		usage.Run(ctx)
 	}
